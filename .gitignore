@@ -1,0 +1,21 @@
+# Secrets — never commit credentials
+.env
+
+# Virtual environment
+.venv/
+
+# Raw dataset (can be large and contains PII)
+data/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Power BI backup files
+*.pbix.bak
+
+# OS noise
+.DS_Store
+Thumbs.db
