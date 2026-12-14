@@ -11,16 +11,31 @@ DB_NAME = os.getenv("DB_NAME")
 DB_USER = os.getenv("DB_USER")
 DB_PASSWORD = os.getenv("DB_PASSWORD")
 
-CSV_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "online_retail_II.csv")
+DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
+CSV_PATH = os.path.join(DATA_DIR, "online_retail_II.csv")
+XLSX_PATH = os.path.join(DATA_DIR, "online_retail_II.xlsx")
 
 
 def load_raw_data(engine):
-    print("Reading CSV...")
-    df = pd.read_csv(
-        CSV_PATH,
-        dtype={"Customer ID": str},   # keep as string, avoids 13085.0 float issue
-        parse_dates=["InvoiceDate"],
-    )
+    # Accepts the Kaggle CSV or the original UCI workbook (two yearly sheets)
+    if os.path.exists(CSV_PATH):
+        print("Reading CSV...")
+        df = pd.read_csv(
+            CSV_PATH,
+            dtype={"Customer ID": str},   # keep as string, avoids 13085.0 float issue
+            parse_dates=["InvoiceDate"],
+        )
+    elif os.path.exists(XLSX_PATH):
+        print("Reading Excel workbook (takes a few minutes)...")
+        sheets = pd.read_excel(
+            XLSX_PATH, sheet_name=None,
+            dtype={"Customer ID": str, "Invoice": str, "StockCode": str},
+        )
+        df = pd.concat(sheets.values(), ignore_index=True)
+    else:
+        raise FileNotFoundError(
+            f"Put online_retail_II.csv or online_retail_II.xlsx in {os.path.abspath(DATA_DIR)}"
+        )
 
     # Rename columns to match the SQL table
     df.columns = [
@@ -29,7 +44,7 @@ def load_raw_data(engine):
         "customer_id", "country",
     ]
 
-    print(f"Loaded {len(df):,} rows from CSV.")
+    print(f"Loaded {len(df):,} rows.")
 
     # Drop and reload raw table so this script is safe to re-run
     with engine.begin() as conn:

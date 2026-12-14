@@ -1,178 +1,188 @@
-# E-Commerce Cohort & Retention Analysis
+# E-Commerce Cohort, RFM & Lifetime Value Analysis
 
-An end-to-end customer analytics project using PostgreSQL, Python, and Power BI.
-Built on the UCI Online Retail II dataset (~1M transactions, 5,852 customers after cleaning).
+Customer analytics on two years of transactions from a UK online retailer (about 1M rows and
+5,852 customers after cleaning). The project answers three questions: do new customers come back,
+which customers drive the value, and what are they likely to be worth next year?
 
----
-
-## What This Project Does
-
-- Loads and cleans raw e-commerce transaction data into PostgreSQL
-- Segments customers using **RFM scoring** (Recency, Frequency, Monetary)
-- Predicts **12-month Customer Lifetime Value (CLV)** per customer with BG/NBD + Gamma-Gamma models
-- Builds a **monthly cohort retention table** to track how customers return over time
-- Visualises all three analyses in a **Power BI dashboard**
+**Tools:** PostgreSQL · Python (pandas, lifetimes, matplotlib) · Power BI
 
 ---
 
-## Project Structure
+## Key findings
 
-```
-ecommerce-cohort-analysis/
-├── data/                        # Raw dataset (git-ignored)
-│   └── online_retail_II.csv
-├── sql/
-│   ├── 01_schema.sql            # Creates raw_retail table
-│   ├── 02_clean.sql             # clean_retail: dedupes, removes cancellations, nulls, fees
-│   ├── 03_cohort_retention.sql  # cohort_retention table + retention_curve view
-│   ├── 04_rfm.sql               # RFM scoring → saves rfm_segments table
-│   └── 05_customer_value.sql    # Historical spend per customer → customer_value table
-├── scripts/
-│   ├── load_data.py             # Loads CSV into PostgreSQL raw_retail table
-│   ├── clv_model.py             # Predicted 12-month CLV → clv_estimates table
-│   └── export_for_dashboard.py  # Exports tables to CSV for Power BI
-├── dashboard/
-│   ├── cohort_retention.csv     # Exported cohort data for Power BI
-│   └── ecommerce-cohort-dashboard.pbix
-├── .env                         # DB credentials (git-ignored)
-├── .gitignore
-└── requirements.txt
-```
+![Cohort retention heatmap](images/cohort_heatmap.png)
 
----
+**1. About 80% of new customers don't come back the month after their first purchase.**
+Month-1 retention averages 21.0% across new-customer cohorts (9–32% by cohort). Converting
+first-time buyers into a second purchase is the biggest lever.
 
-## Setup
+**2. After that first drop, a stable core of about a fifth keeps buying.** Retention holds at 18–22% through
+month 7, eases to 13–15% by months 9–11, then rises back to 18% at month 12, when the next
+pre-Christmas buying season starts.
 
-### Requirements
-- Python 3.10+
-- PostgreSQL 16
-- Power BI Desktop
+![Retention curve](images/retention_curve.png)
 
-### 1. Clone and install dependencies
-```bash
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
+**3. The first month of data is not a real cohort.** Everyone who was already a customer when the
+data starts (Dec 2009) shows up as "new" that month, so the cohort retains far better (35% in
+month 1, 50% in month 11). A naive analysis reports 30–35% retention because of it. It is flagged
+and excluded from the averages.
 
-### 2. Configure credentials
-Copy `.env` and fill in your details:
-```
-DB_HOST=127.0.0.1
-DB_PORT=5432
-DB_NAME=retail
-DB_USER=postgres
-DB_PASSWORD=your_password
-```
+**4. Champions are 21% of customers but 71% of revenue to date and 67% of predicted revenue
+over the next 12 months.** Lost customers are 32% of the base but under 6% of future value.
 
-### 3. Create the database
-```powershell
-psql -U postgres -c "CREATE DATABASE retail;"
-```
+![Segment value](images/segment_value.png)
 
-### 4. Run the pipeline
-```powershell
-# Load raw data
-.venv\Scripts\python.exe scripts\load_data.py
+**5. A handful of wholesale buyers dominate spend.** The top three customers have spent
+£300k–£581k each. They are worth managing as accounts rather than through marketing campaigns.
 
-# Build all tables (run in order)
-psql -U postgres -d retail -f sql\01_schema.sql
-psql -U postgres -d retail -f sql\02_clean.sql
-psql -U postgres -d retail -f sql\03_cohort_retention.sql
-psql -U postgres -d retail -f sql\04_rfm.sql
-psql -U postgres -d retail -f sql\05_customer_value.sql
+### What I'd recommend
 
-# Optional: check the CLV model on a 6-month holdout first
-.venv\Scripts\python.exe scripts\clv_model.py --validate
-
-# Predicted CLV (needs rfm_segments)
-.venv\Scripts\python.exe scripts\clv_model.py
-```
-
-### 5. Export for dashboard
-```powershell
-.venv\Scripts\python.exe scripts\export_for_dashboard.py
-```
-
-Then open `dashboard/ecommerce-cohort-dashboard.pbix` in Power BI Desktop.
+- **Focus retention spend on the first 30–60 days.** A second-purchase offer or onboarding
+  sequence targets the point where 4 out of 5 customers are lost.
+- **Protect Champions.** Two-thirds of next year's predicted revenue comes from 1,250 customers;
+  an account-style programme for them costs little relative to that value.
+- **Plan for the seasonal peak.** Reactivation campaigns timed for September–October ride the
+  pre-Christmas lift visible at month 12.
+- **Don't spend heavily on the Lost segment.** It holds a third of customers but little future value.
 
 ---
 
-## Database Tables
+## Approach
 
-| Table | Description |
-|-------|-------------|
-| `raw_retail` | Raw CSV data as loaded (1,067,371 rows, of which 34,335 are exact duplicates) |
-| `clean_retail` | Exact duplicates removed; no cancellations, no null customer IDs, price and quantity > 0; real products only (stock codes starting with 5 digits, so postage, fees, adjustments and vouchers are excluded). 776,577 rows |
-| `cohort_retention` | Retention per cohort month and months-since-first-purchase, with `is_pre_existing_cohort` and `is_partial_month` flags |
-| `retention_curve` (view) | Size-weighted average retention by month, excluding flagged cells |
-| `rfm_segments` | RFM scores and segment labels per customer (5,852) |
-| `customer_value` | Historical spend, order count, average order value and tenure per customer |
-| `clv_estimates` | Predicted purchases, probability still active, and predicted 12-month CLV per customer |
+| Step | What it does | File |
+|------|--------------|------|
+| Load | Loads the raw CSV or UCI Excel workbook into PostgreSQL | `scripts/load_data.py` |
+| Clean | Removes duplicates, cancellations, guest checkouts, fees and test rows | `sql/02_clean.sql` |
+| Cohorts | Monthly cohort retention, with data-quality flags and a weighted retention curve | `sql/03_cohort_retention.sql` |
+| RFM | Scores Recency, Frequency and Monetary value 1–5 and assigns four segments | `sql/04_rfm.sql` |
+| Value to date | Historical spend, orders and average order value per customer | `sql/05_customer_value.sql` |
+| CLV | Predicts 12-month value with BG/NBD and Gamma-Gamma models | `scripts/clv_model.py` |
+| Outputs | CSVs for Power BI and the charts above | `scripts/export_for_dashboard.py`, `scripts/make_charts.py` |
 
----
+### Data quality decisions
 
-## RFM Segments
+| Issue | Rows affected | Decision |
+|-------|---------------|----------|
+| Exact duplicate rows | 34,335 | Removed |
+| Guest checkouts (no customer ID) | ~243k | Removed: can't be tracked over time |
+| Cancellations and negative quantities | — | Removed |
+| Postage, bank charges, Amazon fees, manual adjustments, vouchers | — | Removed: only stock codes starting with 5 digits count as products |
+| First month of data contains all pre-existing customers | 1 cohort | Kept, but flagged and excluded from averages |
+| Data ends on 9 Dec 2011, partway through the month | Final month | Flagged and excluded from averages |
 
-Customers are scored 1–5 on Recency, Frequency, and Monetary value by percentile rank
-(bands of 20%). Customers with identical values always get the same score: this matters
-for Frequency, where a large share of customers have exactly one order. Combined score
-(3–15) maps to four segments:
+The result is 776,577 clean rows from 1,067,371 raw rows.
 
-| Segment | Score | Customers | Avg. spend to date | Share of revenue to date | Share of predicted 12-month CLV |
-|---------|-------|-----------|--------------------|--------------------------|---------------------------------|
+### RFM segments
+
+Each customer is scored 1–5 on Recency, Frequency and Monetary value by percentile rank.
+Customers with identical values always get the same score. This matters because 28% of
+customers have exactly one order, and `NTILE` would split them across scores arbitrarily.
+
+| Segment | RFM score | Customers | Avg. spend to date | Share of revenue to date | Share of predicted 12-month revenue |
+|---------|-----------|-----------|--------------------|--------------------------|-------------------------------------|
 | Champions | 13–15 | 1,250 | £9,760 | 71.5% | 67.1% |
 | Loyal Customers | 10–12 | 1,315 | £2,329 | 17.9% | 18.4% |
 | At Risk | 7–9 | 1,409 | £874 | 7.2% | 8.9% |
 | Lost | 3–6 | 1,878 | £306 | 3.4% | 5.6% |
 
----
+### Customer lifetime value
 
-## Customer Lifetime Value
+`scripts/clv_model.py` fits two standard probabilistic models from the `lifetimes` package:
 
-`scripts/clv_model.py` fits two standard models from the `lifetimes` package on order-level data:
-
-- **BG/NBD**: how often each customer buys and the probability they are still active
-- **Gamma-Gamma**: how much they spend per order (one-time buyers get the population average)
+- **BG/NBD** predicts how many purchases each customer will make and the probability they are still active.
+- **Gamma-Gamma** predicts how much they spend per order. One-time buyers get the population average.
 
 `predicted_clv_12m` is the expected revenue over the next 12 months, discounted at 1% a month.
-Run `--validate` to fit on all but the last 6 months and compare predicted and actual purchases.
-On this dataset the holdout check predicts 7,692 repeat purchases against 7,735 actual
-(correlation 0.85 per customer). Total predicted revenue for the next 12 months is £8.41M,
-in line with the £8.23M customers spent in the last 12 months of data.
 
-Caveats:
-- The BG/NBD model gives every one-time buyer (1,673 customers) a 100% chance of still being
-  active, because it has no repeat purchases to judge them by. Read `prob_alive` only for repeat buyers.
-- The Gamma-Gamma spend model is fitted without a penalizer. On this data even a small one makes
-  the fit invalid (q ≤ 1) and predicted values go negative. The script stops with an error if that happens.
+**Validation.** Fitted on all but the last 6 months, the model predicted 7,692 repeat purchases
+in the holdout period against 7,735 actual, with a per-customer correlation of 0.85. Total
+predicted revenue for the next 12 months is £8.41M, in line with the £8.23M customers spent in
+the last 12 months of data.
 
-`customer_value.total_revenue` is what each customer has spent so far. It is historical, not a forecast.
+**Limitations.**
+- BG/NBD gives every one-time buyer (1,673 customers) a 100% chance of still being active,
+  because it has no repeat purchases to judge them by. `prob_alive` is only meaningful for repeat buyers.
+- The Gamma-Gamma model is fitted without regularisation. On this data even a small penalty makes
+  the fit invalid (q ≤ 1) and predictions go negative, so the script stops with an error if that happens.
+- Values are revenue, not profit: the dataset has no cost data.
 
 ---
 
-## Key Findings
+## Run it yourself
 
-Retention figures are size-weighted averages across cohorts. They exclude the first cohort
-(Dec 2009) and the incomplete final month (data ends 9 Dec 2011).
+### Requirements
+- Python 3.10+
+- PostgreSQL 16
+- Power BI Desktop (optional, Windows only), for the dashboard
 
-- **About 80% of new customers don't come back the month after their first purchase.**
-  Month-1 retention averages 21.0% (range 9–32% by cohort). Converting first-time buyers into a
-  second purchase is the biggest lever.
-- **The customers who do return stay steady.** Retention holds around 18–22% through month 7,
-  falls to about 13–15% by months 9–11, then rises back to 18% at month 12, when the annual
-  pre-Christmas buying season comes round again.
-- **The Dec 2009 cohort is not a real cohort of new customers.** It contains everyone who was
-  already buying when the data starts, so it retains far better (35% at month 1, about 50% at
-  month 11). It is flagged and excluded from the averages.
-- **Champions (21% of customers) account for 72% of revenue to date and 67% of predicted
-  revenue over the next 12 months.** Lost customers are 32% of the base but under 6% of future value.
-- **Wholesale buyers skew monetary scores.** The top three customers (IDs 18102, 14646, 14156) have
-  spent £300k–£581k each, and ID 13694 has 143 orders and £196k. These are outliers worth
-  treating separately.
+### 1. Get the data
+Download [Online Retail II from the UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/502/online+retail+ii)
+and put `online_retail_II.xlsx` (or the Kaggle `online_retail_II.csv`) in a `data/` folder.
+
+### 2. Install and configure
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env             # Windows: copy .env.example .env
+```
+Then put your PostgreSQL password in `.env`.
+
+### 3. Run the pipeline
+```bash
+psql -U postgres -c "CREATE DATABASE retail;"
+python scripts/load_data.py
+
+psql -U postgres -d retail -f sql/02_clean.sql
+psql -U postgres -d retail -f sql/03_cohort_retention.sql
+psql -U postgres -d retail -f sql/04_rfm.sql
+psql -U postgres -d retail -f sql/05_customer_value.sql
+
+python scripts/clv_model.py --validate   # optional: holdout check
+python scripts/clv_model.py
+
+python scripts/export_for_dashboard.py
+python scripts/make_charts.py
+```
+
+The exported CSVs are in `dashboard/`. Open `dashboard/ecommerce-cohort-dashboard.pbix` in
+Power BI Desktop and refresh to load them.
+
+---
+
+## Project structure
+
+```
+ecommerce-cohort-analysis/
+├── data/                         # Raw dataset (git-ignored; see "Get the data")
+├── sql/
+│   ├── 01_schema.sql             # raw_retail table definition
+│   ├── 02_clean.sql              # clean_retail
+│   ├── 03_cohort_retention.sql   # cohort_retention table + retention_curve view
+│   ├── 04_rfm.sql                # rfm_segments
+│   └── 05_customer_value.sql     # customer_value (historical spend)
+├── scripts/
+│   ├── load_data.py              # CSV / Excel → PostgreSQL
+│   ├── clv_model.py              # clv_estimates (predicted 12-month CLV)
+│   ├── export_for_dashboard.py   # tables → dashboard/*.csv
+│   └── make_charts.py            # dashboard/*.csv → images/*.png
+├── dashboard/
+│   ├── cohort_retention.csv
+│   ├── retention_curve.csv
+│   ├── rfm_segments.csv
+│   ├── customer_value.csv
+│   ├── clv_estimates.csv
+│   └── ecommerce-cohort-dashboard.pbix
+├── images/                       # Charts used in this README
+├── .env.example                  # Database settings template
+└── requirements.txt
+```
 
 ---
 
 ## Dataset
 
-UCI Online Retail II — transactions from a UK-based online retailer, 2009–2011.
-Available on Kaggle: search "UCI Online Retail II".
+Online Retail II, by Daqing Chen, from the
+[UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/502/online+retail+ii).
+All transactions of a UK-based online retailer of giftware from 1 Dec 2009 to 9 Dec 2011.
+Many of its customers are wholesalers.
