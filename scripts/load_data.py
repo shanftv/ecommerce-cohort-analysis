@@ -57,10 +57,11 @@ def main():
     load_raw_data(engine)
 
     print("\nNext steps: run the SQL files in order:")
-    print("  02_clean.sql  → creates clean_retail")
-    print("  03_cohort_retention.sql → cohort analysis")
-    print("  04_rfm.sql    → RFM segments")
-    print("  05_clv.sql    → CLV estimates")
+    print("  02_clean.sql            → creates clean_retail")
+    print("  03_cohort_retention.sql → cohort_retention table + retention_curve view")
+    print("  04_rfm.sql              → rfm_segments")
+    print("  05_customer_value.sql   → customer_value (historical spend)")
+    print("then: scripts/clv_model.py → clv_estimates (predicted 12-month CLV)")
 
 
 if __name__ == "__main__":

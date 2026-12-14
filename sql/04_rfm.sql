@@ -5,7 +5,11 @@
 -- Frequency: number of distinct invoices
 -- Monetary : total revenue spent
 --
--- Scores are assigned using NTILE(5) — splits customers into 5 equal buckets.
+-- Scores come from each customer's percentile rank, cut into 5 bands of 20%.
+-- PERCENT_RANK gives tied values the same rank, so customers with identical
+-- values always get the same score. (NTILE(5) would split ties arbitrarily:
+-- with thousands of one-order customers, identical customers would land in
+-- different frequency scores.) Because of ties, bands are not exactly equal size.
 -- Score 5 = best, Score 1 = worst.
 -- Final rfm_score = R + F + M (range 3–15).
 
@@ -43,10 +47,10 @@ rfm_scores AS (
         recency_days,
         frequency,
         monetary,
-        -- Recency: fewer days = better, so invert the NTILE order
-        NTILE(5) OVER (ORDER BY recency_days DESC)      AS r_score,
-        NTILE(5) OVER (ORDER BY frequency ASC)          AS f_score,
-        NTILE(5) OVER (ORDER BY monetary ASC)           AS m_score
+        -- Recency: fewer days = better, so rank in descending order of days
+        LEAST(FLOOR(PERCENT_RANK() OVER (ORDER BY recency_days DESC) * 5) + 1, 5)::INT AS r_score,
+        LEAST(FLOOR(PERCENT_RANK() OVER (ORDER BY frequency ASC)     * 5) + 1, 5)::INT AS f_score,
+        LEAST(FLOOR(PERCENT_RANK() OVER (ORDER BY monetary ASC)      * 5) + 1, 5)::INT AS m_score
     FROM rfm_values
 )
 
