@@ -25,7 +25,7 @@ from sqlalchemy import create_engine, text
 
 HORIZON_MONTHS = 12
 MONTHLY_DISCOUNT_RATE = 0.01
-PENALIZER = 0.001
+BGNBD_PENALIZER = 0.001  # mild regularisation for the purchase model only
 HOLDOUT_DAYS = 182
 
 
@@ -58,7 +58,7 @@ def validate(orders: pd.DataFrame) -> None:
         orders, "customer_id", "order_date",
         calibration_period_end=calibration_end, observation_period_end=end, freq="D",
     )
-    bgf = BetaGeoFitter(penalizer_coef=PENALIZER)
+    bgf = BetaGeoFitter(penalizer_coef=BGNBD_PENALIZER)
     bgf.fit(cal["frequency_cal"], cal["recency_cal"], cal["T_cal"])
     predicted = bgf.conditional_expected_number_of_purchases_up_to_time(
         cal["duration_holdout"], cal["frequency_cal"], cal["recency_cal"], cal["T_cal"]
@@ -77,7 +77,7 @@ def build_clv(orders: pd.DataFrame) -> pd.DataFrame:
         orders, "customer_id", "order_date", monetary_value_col="order_revenue", freq="D",
     )
 
-    bgf = BetaGeoFitter(penalizer_coef=PENALIZER)
+    bgf = BetaGeoFitter(penalizer_coef=BGNBD_PENALIZER)
     bgf.fit(summary["frequency"], summary["recency"], summary["T"])
 
     # Gamma-Gamma is fitted on repeat customers only (monetary_value is the
@@ -86,8 +86,13 @@ def build_clv(orders: pd.DataFrame) -> pd.DataFrame:
     corr = repeat["frequency"].corr(repeat["monetary_value"])
     print(f"Frequency/spend correlation among repeat buyers: {corr:.2f} "
           "(Gamma-Gamma assumes this is close to 0)")
-    ggf = GammaGammaFitter(penalizer_coef=PENALIZER)
+    # No penalizer here: on this data even a small one pushes q below 1, where
+    # the model's expected order value is undefined and predictions go negative.
+    ggf = GammaGammaFitter(penalizer_coef=0.0)
     ggf.fit(repeat["frequency"], repeat["monetary_value"])
+    if ggf.params_["q"] <= 1:
+        raise RuntimeError(f"Gamma-Gamma fit is invalid (q={ggf.params_['q']:.3f} <= 1); "
+                           "expected order values would be negative.")
 
     summary["prob_alive"] = bgf.conditional_probability_alive(
         summary["frequency"], summary["recency"], summary["T"]
